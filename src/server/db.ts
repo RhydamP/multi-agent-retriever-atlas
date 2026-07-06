@@ -169,6 +169,54 @@ export async function getDocumentsByIds(ids: string[]): Promise<DocumentRecord[]
   return result.rows.map((row) => toDocument(row as Record<string, unknown>));
 }
 
+export interface OwnedDocument {
+  id: string;
+  sessionId: string;
+  fileName: string;
+  storedPath: string;
+}
+
+export async function getOwnedDocument(documentId: string, sessionId: string): Promise<OwnedDocument | null> {
+  const result = await getDb().execute({
+    sql: 'SELECT id, session_id, file_name, stored_path FROM documents WHERE id = ? AND session_id = ?',
+    args: [documentId, sessionId],
+  });
+  const row = result.rows[0];
+  return row ? {
+    id: String(row.id),
+    sessionId: String(row.session_id),
+    fileName: String(row.file_name),
+    storedPath: String(row.stored_path),
+  } : null;
+}
+
+export function removeDocumentReference(ids: string[], documentId: string): string[] {
+  return ids.filter((id) => id !== documentId);
+}
+
+export async function deleteDocumentRecords(documentId: string, sessionId: string): Promise<void> {
+  const [activeIds, memories] = await Promise.all([getActiveDocuments(sessionId), listMemories(sessionId)]);
+  await getDb().batch([
+    { sql: 'DELETE FROM chunks WHERE document_id = ?', args: [documentId] },
+    { sql: 'DELETE FROM document_aliases WHERE session_id = ? AND document_id = ?', args: [sessionId, documentId] },
+    { sql: 'DELETE FROM documents WHERE id = ? AND session_id = ?', args: [documentId, sessionId] },
+    {
+      sql: 'UPDATE sessions SET active_document_ids = ?, updated_at = ? WHERE id = ?',
+      args: [JSON.stringify(removeDocumentReference(activeIds, documentId)), new Date().toISOString(), sessionId],
+    },
+    ...memories
+      .filter((memory) => memory.relatedDocumentIds.includes(documentId))
+      .map((memory) => ({
+        sql: 'UPDATE memory_records SET related_document_ids = ? WHERE id = ? AND session_id = ?',
+        args: [JSON.stringify(removeDocumentReference(memory.relatedDocumentIds, documentId)), memory.id, sessionId],
+      })),
+  ], 'write');
+}
+
+export async function clearAliases(sessionId: string): Promise<void> {
+  await getDb().execute({ sql: 'DELETE FROM document_aliases WHERE session_id = ?', args: [sessionId] });
+}
+
 export async function listChunks(sessionId: string, documentIds: string[] = []): Promise<StoredChunk[]> {
   const filter = documentIds.length ? ` AND d.id IN (${documentIds.map(() => '?').join(',')})` : '';
   const result = await getDb().execute({

@@ -1,4 +1,5 @@
 export type AgentIntent = 'research' | 'document' | 'writing' | 'chat';
+export type KnowledgeSource = 'web' | 'documents' | 'conversation' | 'mixed' | 'none';
 
 export interface WritingRequirements {
   format?: string;
@@ -8,6 +9,7 @@ export interface WritingRequirements {
 
 export interface RouteDecision {
   intents: AgentIntent[];
+  knowledgeSource: KnowledgeSource;
   documentReferences: string[];
   researchQuery?: string;
   writing?: WritingRequirements;
@@ -48,7 +50,15 @@ export interface ChatResponse {
   citations: Citation[];
   referencedDocumentIds: string[];
   degraded?: boolean;
+  warnings?: ResponseWarning[];
   debugTraceId?: string;
+}
+
+export type DegradedReason = 'embedding_failure' | 'model_timeout' | 'model_empty' | 'extraction_warning' | 'service_error';
+
+export interface ResponseWarning {
+  code: DegradedReason;
+  message: string;
 }
 
 export interface HealthResponse {

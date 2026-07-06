@@ -37,6 +37,7 @@
     "jszip": "latest",
     "mammoth": "latest",
     "multer": "latest",
+    "ollama-ai-provider-v2": "^3.6.0",
     "pdfjs-dist": "latest",
     "react": "latest",
     "react-dom": "latest",
@@ -53,8 +54,8 @@
     "@vitejs/plugin-react": "latest",
     "concurrently": "latest",
     "pdf-lib": "latest",
-    "tsx": "latest",
     "tsup": "latest",
+    "tsx": "latest",
     "typescript": "latest",
     "vite": "latest",
     "vitest": "latest"

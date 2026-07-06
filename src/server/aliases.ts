@@ -28,6 +28,7 @@ export function aliasesForDocument(input: {
   fileType: string;
   ordinal: number;
   title?: string;
+  includeLatest?: boolean;
 }): string[] {
   const ordinals = ['first', 'second', 'third', 'fourth', 'fifth'];
   const extensionLabel = input.fileType.replace(/^\./, '');
@@ -36,8 +37,7 @@ export function aliasesForDocument(input: {
     input.fileName.replace(/\.[^.]+$/, ''),
     `${ordinals[input.ordinal - 1] ?? `${input.ordinal}th`} document`,
     `${ordinals[input.ordinal - 1] ?? `${input.ordinal}th`} file`,
-    `latest uploaded file`,
-    `latest ${extensionLabel}`,
+    ...(input.includeLatest === false ? [] : [`latest uploaded file`, `latest ${extensionLabel}`]),
     input.title ?? '',
   ];
 }

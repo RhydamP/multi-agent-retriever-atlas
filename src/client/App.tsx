@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
-import type { ChatResponse, Citation, DocumentRecord, HealthResponse, RouteDecision } from '../shared/types';
+import type { ChatResponse, Citation, DocumentRecord, HealthResponse, ResponseWarning, RouteDecision } from '../shared/types';
 
 interface UiMessage {
   id: string;
@@ -9,6 +9,7 @@ interface UiMessage {
   citations?: Citation[];
   route?: RouteDecision;
   degraded?: boolean;
+  warnings?: ResponseWarning[];
   debugTraceId?: string;
 }
 
@@ -76,6 +77,7 @@ export function App() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [deletingDocumentId, setDeletingDocumentId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -143,6 +145,7 @@ export function App() {
         citations: result.citations,
         route: result.route,
         degraded: result.degraded,
+        warnings: result.warnings,
         debugTraceId: result.debugTraceId,
       }]);
     } catch (reason) {
@@ -151,6 +154,20 @@ export function App() {
       setMessages((current) => [...current, { id: crypto.randomUUID(), role: 'assistant', text: `I couldn't complete that request: ${messageText}` }]);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function removeDocument(document: DocumentRecord) {
+    if (!window.confirm(`Delete “${document.fileName}” and its indexed content?`)) return;
+    setDeletingDocumentId(document.id);
+    setError('');
+    try {
+      await api(`/api/documents/${encodeURIComponent(document.id)}?sessionId=${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+      await refreshDocuments();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Document deletion failed.');
+    } finally {
+      setDeletingDocumentId(null);
     }
   }
 
@@ -184,7 +201,13 @@ export function App() {
             <div className="document-row" key={document.id} title={document.summary}>
               <FileIcon type={document.fileType} />
               <div><strong>{document.fileName}</strong><span>{document.chunkCount} chunks · {document.embeddingStatus}</span></div>
-              <i className={document.embeddingStatus === 'ready' ? 'status-ready' : 'status-warn'} />
+              <button
+                className="delete-document"
+                type="button"
+                disabled={deletingDocumentId === document.id}
+                onClick={() => void removeDocument(document)}
+                aria-label={`Delete ${document.fileName}`}
+              >{deletingDocumentId === document.id ? '…' : 'Delete'}</button>
             </div>
           ))}
           {!documents.length && <p className="empty-state">Uploaded files will appear here and stay local.</p>}
@@ -208,8 +231,8 @@ export function App() {
 
         {health && !health.llmAvailable && (
           <div className="setup-banner">
-            <strong>Ollama needs a quick hello.</strong>
-            <span>Run <code>ollama pull {health.model}</code> and <code>ollama pull {health.embeddingModel}</code>, then refresh.</span>
+            <strong>{health.provider === 'ollama' ? 'Ollama needs a quick hello.' : `${health.provider} is not configured.`}</strong>
+            <span>{health.provider === 'ollama' ? <>Run <code>ollama pull {health.model}</code> and <code>ollama pull {health.embeddingModel}</code>, then refresh.</> : health.notes.join(' ')}</span>
           </div>
         )}
         {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}
@@ -223,7 +246,11 @@ export function App() {
                   {message.route && (
                     <div className="route-row">
                       {message.route.intents.map((intent) => <span key={intent}>{intent}</span>)}
-                      {message.degraded && <span className="degraded">keyword fallback</span>}
+                      {message.warnings?.map((warning) => (
+                        <span className={`degraded degraded-${warning.code}`} title={warning.message} key={`${warning.code}-${warning.message}`}>
+                          {warning.code === 'embedding_failure' ? 'Keyword fallback' : warning.code === 'model_timeout' ? 'Model timeout' : warning.code === 'model_empty' ? 'Empty model output' : warning.code === 'extraction_warning' ? 'Extraction warning' : 'Degraded response'}
+                        </span>
+                      ))}
                       {message.debugTraceId && <span title={message.debugTraceId}>trace {message.debugTraceId.slice(0, 8)}</span>}
                     </div>
                   )}

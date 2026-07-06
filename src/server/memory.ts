@@ -82,6 +82,10 @@ export async function retrieveMemories(
     candidateCount: records.length,
     candidates: records,
   });
+  if (!records.length) {
+    await debugLog('long-term-memory', 'selected', { selected: [], reason: 'No saved memories to rank.' });
+    return [];
+  }
   let embedding: number[] | null = null;
   try {
     embedding = await embedText(query);

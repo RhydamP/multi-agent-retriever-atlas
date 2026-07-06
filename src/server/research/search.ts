@@ -10,7 +10,7 @@ export function authorityScore(url: string, rank: number): number {
     const parsed = new URL(url);
     let score = Math.max(0, 1 - rank * 0.08);
     if (parsed.protocol === 'https:') score += 0.08;
-    if (/\.(gov|edu)(\.[a-z]{2})?$/i.test(parsed.hostname)) score += 0.25;
+    if (/\.(gov|edu)(\.[a-z]{2})?$/i.test(parsed.hostname) || /\.ac\.[a-z]{2}$/i.test(parsed.hostname)) score += 0.25;
     if (/wikipedia\.org$|who\.int$|un\.org$|worldbank\.org$|oecd\.org$/i.test(parsed.hostname)) score += 0.12;
     return score;
   } catch {
@@ -42,7 +42,7 @@ async function fetchReadableContent(url: string): Promise<string> {
       .map((_, element) => $(element).text().replace(/\s+/g, ' ').trim())
       .get()
       .filter((text) => text.length > 50);
-    return [...new Set(paragraphs)].join('\n').slice(0, 12_000);
+    return [...new Set(paragraphs)].join('\n').slice(0, 2_000);
   } catch (error) {
     await debugError('web-search.fetch', 'page-fetch-failed', error, { url });
     return '';
@@ -94,7 +94,7 @@ async function searchTavily(query: string): Promise<SearchSource[]> {
     title: result.title,
     url: result.url,
     snippet: result.content ?? '',
-    content: (result.raw_content ?? result.content ?? '').slice(0, 12_000),
+    content: (result.raw_content ?? result.content ?? '').slice(0, 2_000),
     authorityScore: authorityScore(result.url, index),
   }));
   await debugLog('web-search', 'tavily-response', { query, sources });

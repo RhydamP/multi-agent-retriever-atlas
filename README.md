@@ -78,6 +78,17 @@ GOOGLE_GENERATIVE_AI_API_KEY=...
 GEMINI_MODEL=gemini-2.5-flash
 ```
 
+To use xAI's OpenAI-compatible API (both `xai` and `grok` are accepted):
+
+```dotenv
+MODEL_PROVIDER=xai
+XAI_API_KEY=...
+XAI_MODEL=grok-4.3
+XAI_BASE_URL=https://api.x.ai/v1
+EMBEDDING_PROVIDER=ollama
+EMBEDDING_MODEL=nomic-embed-text
+```
+
 Generation and embeddings are configured independently, so cloud generation can still use local Ollama embeddings. Set `EMBEDDING_PROVIDER=openai` or `gemini` only when desired.
 
 Web research uses DuckDuckGo HTML search without a key. If `TAVILY_API_KEY` is present, the backend automatically uses Tavily instead.
@@ -116,6 +127,7 @@ These files are ignored by Git.
 - `POST /api/chat` — `{ "sessionId": "...", "message": "..." }`
 - `POST /api/upload` — multipart fields `sessionId` and one or more `files`
 - `GET /api/documents?sessionId=...`
+- `DELETE /api/documents/:documentId?sessionId=...`
 - `GET /api/memory?sessionId=...`
 - `GET /api/health`
 
@@ -169,8 +181,9 @@ Other prompts:
 
 - **Model offline banner:** run `ollama list`, then pull the two default models and ensure Ollama is serving on port 11434.
 - **Node engine error:** run `node -v`; it must be at least 22.13.
-- **Keyword fallback badge:** document extraction succeeded, but the embedding model was unavailable during upload. Start Ollama and re-upload the file to add embeddings.
-- **Weak/empty PDF extraction:** the PDF may contain only scanned images; OCR is intentionally out of scope.
+- **Keyword fallback badge:** query embeddings were unavailable, so retrieval used lexical matching. Start the configured embedding service; re-upload documents if their stored embeddings are also degraded.
+- **Model timeout badge:** an agent exceeded its response deadline; document questions return relevant extracted passages when possible.
+- **Extraction warning:** the text appears corrupted. Scanned PDFs and PDFs using legacy encoded Hindi fonts may require OCR or font-to-Unicode conversion; normal Unicode Hindi is supported.
 - **DuckDuckGo failure:** search scraping is a demo fallback and can be rate-limited. Add a Tavily free-tier key for a more stable search adapter.
 
 See [ASSIGNMENT_EXPLANATION.md](./ASSIGNMENT_EXPLANATION.md) for the presentation narrative and [RAG_DECISIONS.md](./RAG_DECISIONS.md) for the evaluated retrieval approaches.

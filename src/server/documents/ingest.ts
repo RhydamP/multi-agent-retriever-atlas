@@ -7,8 +7,7 @@ import { aliasesForDocument } from '../aliases';
 import { createDocument, finishDocument, insertChunks, listDocuments, setActiveDocuments, upsertAliases } from '../db';
 import type { ChunkInput, UploadResult } from '../domain';
 import { embedTexts } from '../../mastra/models';
-import { summarizeDocument } from '../../mastra/agents';
-import { extractDocument } from './extract';
+import { extractDocument, isHighlyGarbledText } from './extract';
 
 function safeFileName(fileName: string): string {
   const extension = path.extname(fileName).toLowerCase();
@@ -55,7 +54,7 @@ function representativeText(chunks: ChunkInput[]): string {
 }
 
 function fallbackSummary(fileName: string, chunks: ChunkInput[]): string {
-  const excerpt = chunks.map(({ text }) => text).join(' ').replace(/\s+/g, ' ').slice(0, 500);
+  const excerpt = representativeText(chunks).replace(/\s+/g, ' ').slice(0, 500);
   return excerpt ? `${fileName}: ${excerpt}${excerpt.length === 500 ? '…' : ''}` : `${fileName}: no readable text was extracted.`;
 }
 
@@ -68,11 +67,15 @@ export async function ingestFile(input: {
   const warnings: string[] = [];
   const sections = await extractDocument(input.fileName, input.buffer);
   if (!sections.length) throw new Error('No readable text was found in this file. Scanned documents require OCR, which is outside this demo.');
+  const garbled = isHighlyGarbledText(sections.map(({ text }) => text).join('\n'));
+  if (garbled) {
+    warnings.push('Extracted text appears unreadable. This PDF may use a legacy encoded font and likely requires OCR or font-to-Unicode conversion.');
+  }
   const chunks = await chunkSections(sections);
   if (!chunks.length) throw new Error('The document produced no searchable chunks.');
 
-  const embedded = await addEmbeddings(chunks);
-  if (!embedded) warnings.push('Embeddings were unavailable; this document will use keyword retrieval until it is re-uploaded with the embedding model running.');
+  const embedded = garbled ? false : await addEmbeddings(chunks);
+  if (!embedded && !garbled) warnings.push('Embeddings were unavailable; this document will use keyword retrieval until it is re-uploaded with the embedding model running.');
 
   await mkdir(config.uploadDir, { recursive: true });
   const id = randomUUID();
@@ -90,12 +93,9 @@ export async function ingestFile(input: {
   });
   await insertChunks(id, chunks);
 
-  let summary = fallbackSummary(input.fileName, chunks);
-  try {
-    summary = await summarizeDocument(input.fileName, representativeText(chunks));
-  } catch {
-    warnings.push('The language model was unavailable, so an extractive summary was saved.');
-  }
+  const summary = garbled
+    ? `${input.fileName}: text extraction appears corrupted and requires OCR or legacy-font conversion before it can be summarized reliably.`
+    : fallbackSummary(input.fileName, chunks);
   await finishDocument(id, summary, embedded ? 'ready' : 'degraded');
 
   const documents = await listDocuments(input.sessionId);

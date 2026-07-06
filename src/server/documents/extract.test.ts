@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import ExcelJS from 'exceljs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { extractDocument } from './extract';
+import {
+  extractDocument,
+  isHighlyGarbledText,
+  linesFromPositionedItems,
+  removeRepeatedPageMargins,
+  repairPdfText,
+} from './extract';
 
 async function minimalDocx(): Promise<Buffer> {
   const zip = new JSZip();
@@ -45,5 +51,36 @@ describe('document extraction', () => {
     const sections = await extractDocument('facts.pdf', Buffer.from(await pdf.save()));
     expect(sections.map(({ locationValue }) => locationValue)).toEqual(['1', '2']);
     expect(sections[1].text).toContain('Second page fact');
+  });
+
+  it('flags strongly corrupted extraction without rejecting normal Unicode Hindi', () => {
+    expect(isHighlyGarbledText('यह एक सामान्य यूनिकोड हिंदी दस्तावेज़ है। '.repeat(5))).toBe(false);
+    expect(isHighlyGarbledText(`Readable start ${'\uFFFD'.repeat(20)} corrupted legacy text`.repeat(5))).toBe(true);
+    expect(isHighlyGarbledText('dk;Z ;kstuk ftlds dks izfr fuxjkuh vkSj ¼ legacy encoded Hindi ½'.repeat(3))).toBe(true);
+  });
+
+  it('reconstructs lines by visual coordinates instead of PDF object order', () => {
+    const lines = linesFromPositionedItems([
+      { text: 'world', x: 52, y: 700, width: 30, height: 10, hasEol: false },
+      { text: 'Second line', x: 10, y: 680, width: 60, height: 10, hasEol: true },
+      { text: 'Hello', x: 10, y: 700, width: 28, height: 10, hasEol: false },
+    ]);
+    expect(lines).toEqual(['Hello world', 'Second line']);
+  });
+
+  it('removes repeated headers and footers while preserving page content', () => {
+    expect(removeRepeatedPageMargins([
+      ['Report 2026', 'First page content', 'Page 1'],
+      ['Report 2026', 'Second page content', 'Page 2'],
+      ['Report 2026', 'Third page content', 'Page 3'],
+    ])).toEqual([
+      ['First page content'],
+      ['Second page content'],
+      ['Third page content'],
+    ]);
+  });
+
+  it('repairs common broken PDF ligatures', () => {
+    expect(repairPdfText('arti " cially con # uence o ! ers')).toBe('artificially confluence offers');
   });
 });

@@ -7,11 +7,19 @@ import { randomUUID } from 'node:crypto';
 import { config, supportedExtensions } from './config';
 import { initializeDatabase, listDocuments, listMemories } from './db';
 import { ingestFile } from './documents/ingest';
+import { deleteDocument, DocumentNotFoundError } from './documents/delete';
 import { handleChat } from './orchestrator';
 import { providerHealth } from '../mastra/models';
 import { mastra } from '../mastra';
 import type { ChatRequest, HealthResponse } from '../shared/types';
 import { debugError, debugLog, withDebugTrace } from './debug-logger';
+
+process.on('uncaughtExceptionMonitor', (error, origin) => {
+  console.error('[fatal] Uncaught exception; the server process will restart.', { origin, error });
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[fatal] Unhandled promise rejection.', reason);
+});
 
 // Request flow: API -> typed Orchestrator route -> deterministic specialist calls
 // -> grounded final answer -> Mastra short-term memory + compact long-term memory.
@@ -61,6 +69,25 @@ app.get('/api/documents', asyncRoute(async (request, response) => {
     return;
   }
   response.json({ documents: await listDocuments(sessionId) });
+}));
+
+app.delete('/api/documents/:documentId', asyncRoute(async (request, response) => {
+  const sessionId = String(request.query.sessionId ?? '').trim();
+  const documentId = String(request.params.documentId ?? '').trim();
+  if (!sessionId || !documentId) {
+    response.status(400).json({ error: 'sessionId and documentId are required.' });
+    return;
+  }
+  try {
+    const fileName = await deleteDocument(sessionId, documentId);
+    response.json({ deletedDocumentId: documentId, fileName });
+  } catch (error) {
+    if (error instanceof DocumentNotFoundError) {
+      response.status(404).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
 }));
 
 app.get('/api/memory', asyncRoute(async (request, response) => {
